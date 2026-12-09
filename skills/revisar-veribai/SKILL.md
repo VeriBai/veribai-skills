@@ -8,7 +8,7 @@ disable-model-invocation: true
 # Review a VeriBai integration
 
 This skill is the direct entry point to the review. The method and the checklist live in the
-**`integrar-veribai`** skill, section "Reviewing an existing integration", and in its
+**`integrar-veribai`** skill, section "Route 2: review an existing integration", and in its
 `references/checklist.md` file. Load it and follow it.
 
 If `integrar-veribai` is not installed, an equivalent public checklist can be derived from

@@ -14,6 +14,23 @@ live in the public documentation: read them there, never from memory.
 Talk to the user in their language. The docs, the API's field names and its error messages are
 in Spanish; keep identifiers exactly as written.
 
+## Two routes
+
+This skill has two routes. Decide which one applies before doing anything else, and say it to
+the user.
+
+- **Route 1, implement.** There is no VeriBai integration yet, or a new part is being added
+  (another tax system, webhooks, corrections, the PDF path). Follow
+  [Route 1](#route-1-implement-an-integration): understand the case, write the code applying
+  the rules, then close with the checklist.
+- **Route 2, review.** The code already calls VeriBai and the user wants it checked, audited
+  or debugged. Follow [Route 2](#route-2-review-an-existing-integration): read the code,
+  compare it with the checklist, and report; change nothing until asked.
+
+If code exists and the user asks for a new feature, do both: implement the feature (Route 1),
+then review what it touches (Route 2). Both routes share the limits, the rules in step 2 of
+Route 1, and one checklist: [references/checklist.md](references/checklist.md).
+
 ## Where things are
 
 Full documentation, as markdown for agents: **https://veribai.com/llms.txt**. Every page has a
@@ -30,7 +47,7 @@ overrides anything you remember or assume.
 | TicketBAI submission, field by field | https://veribai.com/docs/crear-factura-ticketbai.md, https://veribai.com/docs/api/ticketbai.md |
 | Fixing (subsanar), cancelling, corrective invoices | https://veribai.com/docs/rectificar-anular.md |
 | Dates | https://veribai.com/docs/fechas.md |
-| Status, QR, XML, listings | https://veribai.com/docs/consultar.md, https://veribai.com/docs/api/facturas.md |
+| Status, QR, XML, listings, each record's sent XML and the authority's answer | https://veribai.com/docs/consultar.md, https://veribai.com/docs/api/facturas.md |
 | Emitting the invoice and getting the PDF (VeriBai renders it) | https://veribai.com/docs/api/documentos.md |
 | Errors and what to retry | https://veribai.com/docs/api/errores.md |
 | Limits, pagination, conventions | https://veribai.com/docs/api/limites.md |
@@ -57,7 +74,7 @@ issuer's hash chain and reaches the tax authority's test environment.
 - **In examples and tests, use placeholder NIFs**: issuer `B00000000`, recipient `B11111119`.
   Unit tests mock HTTP; they do not call the API.
 
-## How to work
+## Route 1: implement an integration
 
 ### 1. Understand the case before writing code
 
@@ -65,10 +82,14 @@ Find out, asking if needed:
 
 - **Who issues.** The user's own company (self-issuing), or the companies it serves (issuing
   for third parties)? Every issuer must be registered under their account, or the API returns
-  `403 UNAUTHORIZED_NIF`. Each NIF has its own chain, independent of the others.
+  `403 FORBIDDEN`: one fixed message, the same whether the issuer belongs to another account,
+  does not exist or is inactive, so check it with `GET /v1/clientes/{nif}`. Each NIF has its
+  own chain, independent of the others.
   For software serving many small businesses there are two valid models; ask which one:
   - **One account, the end users registered as issuers (clientes)**, the agency model. One
-    key, one account; on LIVE every issuer needs a signed representation.
+    key, one account; on LIVE every issuer needs a signed representation. Issuing for third
+    parties needs the Plataforma or Dedicado plan; Esencial covers the account's own NIF only
+    (https://veribai.com/precios).
   - **One software, many VeriBai accounts.** Each end user opens their own VeriBai account,
     pastes their own API key into the software, and every invoice is self-issued by that
     account. The software holds **one key per customer, never shared across customers**.
@@ -79,6 +100,10 @@ Find out, asking if needed:
 - **Which system.** Decided by where each issuer pays tax, not by the integrator: VeriFactu
   (AEAT) or TicketBAI (and which province). Sending to the other system's endpoint returns
   `400 TAX_SYSTEM_MISMATCH`. Software serving issuers of both needs both paths.
+  In **Bizkaia**, an issuer that is an autónomo, or whose NIF starts with `E` or `J`, needs
+  `epigrafeIAE` on its client record (`api/clientes.md`); without it the TicketBAI submission
+  returns `400` before anything is signed. Set it when registering the issuer, not at the
+  first invoice.
 - **Who builds the invoice document.** Two paths; settle this before writing any code.
   - **(a) The user's software renders the invoice.** It computes the record, submits it with
     `POST /v1/verifactu/crear` or `POST /v1/ticketbai/crear`, gets the QR back (`consultar.md`)
@@ -100,8 +125,9 @@ Find out, asking if needed:
 - **Language and stack.** In Python, use the official `veribai` package (`pip install veribai`):
   it already handles retries, formats, waiting for the verdict, and webhooks. In any other
   language, call HTTP directly from the docs and apply the rules below yourself. The Python
-  package does not wrap `/v1/documentos` yet: for path (b), call the route with plain
-  `requests` and keep using the package for everything else.
+  package has no method for `/v1/documentos/*` nor for a record's documents
+  (`/v1/registros/{idRegistro}/xml` and `/respuesta`): call those routes with plain `requests`
+  and the same key, and keep using the package for everything else.
 
 ### 2. Apply the rules almost every integrator skips
 
@@ -113,10 +139,32 @@ effect, comes later. Design for two moments: accepted, then registered or reject
   `factura.anulada`). Polling `GET /v1/facturas/{idFactura}/estado` is fine to start, but every
   call spends quota. In Python: `client.facturas.esperar_verdicto(...)`.
 - To recover verdicts for a period with no deliveries, use `GET /v1/registros?veredictoDesde=`.
+- **A long `en_cola` is not a failure.** When a foral treasury's service is down, the TicketBAI
+  record is not rejected: it stays `en_cola`, VeriBai resends the same signed file later, and
+  the record carries `reintentosHacienda` and related fields (`api/facturas.md`, «Reintentos
+  ante la hacienda foral»). No webhook is sent meanwhile. Do not time it out into a rejection
+  and **do not resubmit**; keep waiting for the verdict.
+- **`SUBMISSION_IN_PROGRESS` means wait, never resubmit.** It arrives as `404` when reading a
+  record's XML or the authority's answer too early (retry the read in a few seconds), and as
+  `409` on a TicketBAI `subsanar` whose original submission has no answer yet.
 - **A rejected invoice is NOT filed**, and the obligation is the issuer's. A person must be
   told. **Never automatically resend the same data**: the result is the same rejection, and in
   TicketBAI every attempt advances the chain for good. Fix it with a correction (subsanación) or
   a corrective invoice (see `rectificar-anular.md`).
+- **In TicketBAI, `subsanar` corrects only a REJECTED invoice** (`api/ticketbai.md`).
+  - Already registered: `409 ALREADY_REGISTERED_USE_RECTIFICATIVA`. Never retry; the change
+    needs a corrective invoice (rectificativa) or a cancellation.
+  - Original submission still awaiting its answer: `409 SUBMISSION_IN_PROGRESS`. Wait for the
+    verdict and correct only if it is a rejection.
+  - Gipuzkoa `409 RESEND_UNMODIFIED_REQUIRED` or `409 ZUZENDU_SOURCE_UNAVAILABLE`: stop and
+    have the person contact VeriBai support. Never work around it by submitting again.
+  - In Araba and Bizkaia a correction signs the invoice again, with a **new `idTbai` and QR**:
+    replace the ones stored and reissue the document. In Gipuzkoa it keeps the **original
+    `idTbai` and QR** (`viaZuzendu: true`), so the QR already handed over stays valid. Read
+    them from the response; do not assume either behaviour for all provinces.
+- Every record's sent XML and the authority's answer can be downloaded, useful for audits and
+  for diagnosing a rejection: `GET /v1/registros/{idRegistro}/xml` and `/respuesta`, both with
+  `nifEmisor` and `idFactura` (`api/facturas.md`, «Documentos de un registro»).
 
 **An invoice's identity is issuer + serie + number + issue date (`fechaExpedicion`).**
 - An identical resend does not duplicate: it returns `200` with the existing record. That is
@@ -156,6 +204,11 @@ the API would accept.
   which is identical on every retry.
 - Respond `2xx` within 10 seconds and process in the background. After 20 consecutive failures
   the webhook is suspended.
+- **Branch on `evento` before reading `datos`, and ignore events you do not know** (still
+  answering `2xx`). There are six: the three `factura.*` ones and `representacion.firmada`,
+  `representacion.en_revision`, `representacion.rechazada`, whose `datos` has **no invoice
+  fields**. A webhook with no `eventos` filter receives all six, so a handler that assumes
+  every delivery is an invoice breaks on the first representation event.
 - In Python: `veribai.webhooks.parse_entrega(cuerpo, cabeceras, secreto=...)` verifies and
   parses in one call.
 
@@ -205,10 +258,23 @@ with the user point by point and tell them what is still open. Also mention what
 in LIVE every issuer needs a **signed representation** (`403 REPRESENTATION_PENDING` if
 missing; see `api/representacion.md`).
 
-## Reviewing an existing integration
+## Route 2: review an existing integration
 
 If the code already exists, do not rewrite it: **review it against
-[references/checklist.md](references/checklist.md)**. For each point, say whether it holds,
-where (file and line), and what you would change. Start with what can misfile or lose an
-invoice: retries, identity, `float` amounts, webhook signature, rejections nobody handles.
-Cosmetics last.
+[references/checklist.md](references/checklist.md)**.
+
+1. **Find the integration.** Search for the hosts (`sandbox.veribai.com`, `api.veribai.com`,
+   `manage-api.veribai.com`), the `veribai` package, the webhook handler and where the key and
+   environment are configured. Note which paths are in use: VeriFactu, TicketBAI (and which
+   provinces), `/v1/documentos`, webhooks or polling.
+2. **Read, do not run.** Review by reading code and configuration. Run nothing against the
+   API, not even Sandbox, to check a point.
+3. **Go through the checklist in order**, section A first: what can misfile or lose an invoice
+   (retries, identity, `float` amounts, rejections nobody handles, a long `en_cola` treated as
+   a failure, `subsanar` on a registered invoice), then webhooks, keys and environments, what
+   the end customer sees, and readiness for LIVE. Cosmetics last. When a point depends on a
+   fact (a code, a field), check it on the linked page, not from memory.
+4. **Report before changing anything.** For each point: **holds / does not hold / not
+   applicable**, where (file and line), and the concrete change you propose. Order the
+   findings by severity. Change code only when the user asks, and then follow the rules of
+   Route 1.
