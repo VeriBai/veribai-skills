@@ -136,8 +136,9 @@ These are about **semantics**, not validation; no code generator infers them fro
 **`200` means _accepted_, not _filed_.** The tax authority's response, the one with legal
 effect, comes later. Design for two moments: accepted, then registered or rejected.
 - To learn the outcome, use **webhooks** (`factura.registrada`, `factura.rechazada`,
-  `factura.anulada`). Polling `GET /v1/facturas/{idFactura}/estado` is fine to start, but every
-  call spends quota. In Python: `client.facturas.esperar_verdicto(...)`.
+  `factura.anulada`, and on VeriFactu `factura.aceptada_con_errores`). Polling
+  `GET /v1/facturas/{idFactura}/estado` is fine to start, but every call spends quota. In
+  Python: `client.facturas.esperar_verdicto(...)`.
 - To recover verdicts for a period with no deliveries, use `GET /v1/registros?veredictoDesde=`.
 - **A long `en_cola` is not a failure.** When a foral treasury's service is down, the TicketBAI
   record is not rejected: it stays `en_cola`, VeriBai resends the same signed file later, and
@@ -151,6 +152,12 @@ effect, comes later. Design for two moments: accepted, then registered or reject
   told. **Never automatically resend the same data**: the result is the same rejection, and in
   TicketBAI every attempt advances the chain for good. Fix it with a correction (subsanación) or
   a corrective invoice (see `rectificar-anular.md`).
+- **`factura.aceptada_con_errores` (VeriFactu only) is filed, but not finished.** The AEAT
+  accepted the record with errors; no `factura.registrada` follows on its own. Not a rejection:
+  read `datos.motivoErrores`, get the data corrected, and send a subsanación
+  (`rectificar-anular.md`); `factura.registrada` arrives when that one is accepted. A webhook
+  with a stored `eventos` list receives the event only after adding it (`PATCH`); without it,
+  poll `GET /v1/registros?estado=aceptada_con_errores`.
 - **In TicketBAI, `subsanar` corrects only a REJECTED invoice** (`api/ticketbai.md`).
   - Already registered: `409 ALREADY_REGISTERED_USE_RECTIFICATIVA`. Never retry; the change
     needs a corrective invoice (rectificativa) or a cancellation.
@@ -205,9 +212,9 @@ the API would accept.
 - Respond `2xx` within 10 seconds and process in the background. After 20 consecutive failures
   the webhook is suspended.
 - **Branch on `evento` before reading `datos`, and ignore events you do not know** (still
-  answering `2xx`). There are six: the three `factura.*` ones and `representacion.firmada`,
+  answering `2xx`). There are seven: the four `factura.*` ones and `representacion.firmada`,
   `representacion.en_revision`, `representacion.rechazada`, whose `datos` has **no invoice
-  fields**. A webhook with no `eventos` filter receives all six, so a handler that assumes
+  fields**. A webhook with no `eventos` filter receives all seven, so a handler that assumes
   every delivery is an invoice breaks on the first representation event.
 - In Python: `veribai.webhooks.parse_entrega(cuerpo, cabeceras, secreto=...)` verifies and
   parses in one call.

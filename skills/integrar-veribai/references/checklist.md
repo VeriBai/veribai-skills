@@ -9,7 +9,8 @@ are in the linked docs; if anything here contradicts them, the docs win.
    by webhook or by querying the status, and the system stores it.
 2. **Rejections reach a person.** A `factura.rechazada` (or a rejected status) creates an alert
    or a visible task, not just a log line. Nothing automatically resends the same data after a
-   rejection.
+   rejection. On VeriFactu, so does a `factura.aceptada_con_errores` (or that status): the
+   record is filed, but it needs a subsanación (https://veribai.com/docs/rectificar-anular.md).
 3. **The request is persisted before it is sent.** After a network failure or a restart, the
    same request is resent (same serie, number and date, same amounts), not a recomputed one.
 4. **`409 INVOICE_IDENTITY_CONFLICT` is not retried**, and is handled as a numbering error.
