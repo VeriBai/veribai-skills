@@ -35,7 +35,8 @@ Route 1, and one checklist: [references/checklist.md](references/checklist.md).
 
 Full documentation, as markdown for agents: **https://veribai.com/llms.txt**. Every page has a
 `.md` version. Read the relevant page before writing code for that endpoint; the contract
-overrides anything you remember or assume.
+overrides anything you remember or assume. If you prefer one file, the FAQ and the whole
+documentation are also at https://veribai.com/llms-full.txt.
 
 | You need | Page |
 | --- | --- |
@@ -45,7 +46,9 @@ overrides anything you remember or assume.
 | Self-issuing or issuing for third parties | https://veribai.com/docs/modelo-b2b2c.md |
 | VeriFactu submission, field by field | https://veribai.com/docs/crear-factura-verifactu.md, https://veribai.com/docs/api/verifactu.md |
 | TicketBAI submission, field by field | https://veribai.com/docs/crear-factura-ticketbai.md, https://veribai.com/docs/api/ticketbai.md |
+| Worked examples, one page per case (request body, response, errors) | https://veribai.com/docs/ejemplos-verifactu.md, https://veribai.com/docs/ejemplos-ticketbai.md (indexes; each case at `/docs/ejemplos-<sistema>/<caso>.md`) |
 | Fixing (subsanar), cancelling, corrective invoices | https://veribai.com/docs/rectificar-anular.md |
+| Invoicing a foreign customer | https://veribai.com/docs/cliente-extranjero.md |
 | Dates | https://veribai.com/docs/fechas.md |
 | Status, QR, XML, listings, each record's sent XML and the authority's answer | https://veribai.com/docs/consultar.md, https://veribai.com/docs/api/facturas.md |
 | Emitting the invoice and getting the PDF (VeriBai renders it) | https://veribai.com/docs/api/documentos.md |
@@ -68,11 +71,15 @@ issuer's hash chain and reaches the tax authority's test environment.
   test record and spends their key's quota.
 - **Never against LIVE.** Do not use LIVE keys, do not switch a configuration to `live`, and do
   not run anything against `api.veribai.com`. Going to production is the person's decision, made
-  in their configuration.
+  in their configuration. That includes the DNI-and-selfie signature of the representation
+  (`firmar-identidad`): it is LIVE-only, verifies a real person and its sessions are billed.
 - **Never put a key in code** or in a versioned file. Use environment variables or a secrets
   manager.
 - **In examples and tests, use placeholder NIFs**: issuer `B00000000`, recipient `B11111119`.
-  Unit tests mock HTTP; they do not call the API.
+  Unit tests mock HTTP; they do not call the API. The placeholders are for code examples and
+  mocked tests only: the API rejects them (registering `B00000000` as a client returns
+  `400 VALIDATION_ERROR`; see `api/clientes.md`), so what the person actually runs in Sandbox
+  needs a real NIF, their own company's or that of a client who authorises it.
 
 ## Route 1: implement an integration
 
@@ -121,7 +128,12 @@ Find out, asking if needed:
   Do not build a PDF generator for a user who wants path (b), and do not route a user who
   already renders invoices through path (b): the paths are alternatives, not layers.
 - **Which operations.** Submissions, corrective invoices, cancellations, simplified invoices,
-  foreign customers. Read the page for each.
+  foreign customers. Read the page for each, and start each request body from the example page
+  for that case (corrective, exempt, intra-community, simplified, with surcharge, with
+  withholding…; indexes in the table above) instead of assembling it from the field reference
+  alone. The examples are templates to adapt, not bodies to send as they are: their NIFs,
+  series and dates are fictitious, and the corrective, subsanación and cancellation ones refer
+  to invoices from other cases.
 - **Language and stack.** In Python, use the official `veribai` package (`pip install veribai`):
   it already handles retries, formats, waiting for the verdict, and webhooks. In any other
   language, call HTTP directly from the docs and apply the rules below yourself. The Python
@@ -215,7 +227,10 @@ the API would accept.
   answering `2xx`). There are seven: the four `factura.*` ones and `representacion.firmada`,
   `representacion.en_revision`, `representacion.rechazada`, whose `datos` has **no invoice
   fields**. A webhook with no `eventos` filter receives all seven, so a handler that assumes
-  every delivery is an invoice breaks on the first representation event.
+  every delivery is an invoice breaks on the first representation event. On those three, read
+  the document's state from `datos.estadoRepresentacion`, never from the event name:
+  `representacion.rechazada` is also sent when a DNI-and-selfie signing session is rejected or
+  expires, and then the document stays `pendiente`.
 - In Python: `veribai.webhooks.parse_entrega(cuerpo, cabeceras, secreto=...)` verifies and
   parses in one call.
 
@@ -263,7 +278,12 @@ Keys are per environment; the API's environment identifier is `test`. In Python,
 Finish with the checklist in [references/checklist.md](references/checklist.md): go through it
 with the user point by point and tell them what is still open. Also mention what is not code:
 in LIVE every issuer needs a **signed representation** (`403 REPRESENTATION_PENDING` if
-missing; see `api/representacion.md`).
+missing; see `api/representacion.md`). An autónomo without a digital certificate can sign with
+DNI and selfie: `POST /v1/clientes/{nif}/representacion/firmar-identidad` returns a link the
+person opens on their phone, while companies sign with their representative's certificate
+(`400 IDENTITY_SIGNING_ONLY_AUTONOMOS`). Never call it yourself (with a Sandbox key it answers
+`409 PRODUCTION_REQUIRED`), and have the software treat the returned `url` as a secret sent
+only to the holder: whoever has it can sign as the client.
 
 ## Route 2: review an existing integration
 

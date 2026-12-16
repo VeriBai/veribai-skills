@@ -50,7 +50,8 @@ are in the linked docs; if anything here contradicts them, the docs win.
     repeat the work.
 15. **The handler branches on `evento` first and ignores unknown events** with a `2xx`. A
     webhook with no `eventos` filter also receives `representacion.firmada`, `.en_revision`
-    and `.rechazada`, whose `datos` has no invoice fields
+    and `.rechazada`, whose `datos` has no invoice fields; on those it reads the document's
+    state from `datos.estadoRepresentacion`, not from the event name
     (https://veribai.com/docs/api/webhooks.md).
 16. **The endpoint responds `2xx` within 10 seconds** and processes in the background.
 17. **There is a plan for delivery gaps**: after an outage, verdicts are recovered with
@@ -84,6 +85,7 @@ are in the linked docs; if anything here contradicts them, the docs win.
     cancellation or corrective invoices if used, and webhook reception.
 26. **Every issuer has a signed representation**
     (https://veribai.com/docs/api/representacion.md); without it, LIVE returns
-    `403 REPRESENTATION_PENDING`.
+    `403 REPRESENTATION_PENDING`. An autónomo without a certificate can sign with DNI and
+    selfie (same page).
 27. **The production serie starts clean**: the LIVE chain begins with the first real invoice
     (https://veribai.com/docs/entornos.md).
