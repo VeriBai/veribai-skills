@@ -33,13 +33,21 @@ Cursor, GitHub Copilot, Gemini CLI y cualquier agente compatible con `SKILL.md`.
 ```
 
 Quedan disponibles como `/veribai:integrar-veribai` y `/veribai:revisar-veribai`; la primera
-también se carga sola cuando el agente detecta que estás integrando VeriBai. Para actualizar:
+también se carga sola cuando el agente detecta que estás integrando VeriBai.
+
+**Actualizaciones.** En los marketplaces de terceros, como este, Claude Code no actualiza los
+plugins si no se lo pides. Para recibir cada versión nueva sin hacer nada, activa la
+actualización automática una vez: `/plugin` → **Marketplaces** → `veribai` → activar
+**auto-update**. Claude Code buscará versiones nuevas en segundo plano durante la sesión, y la
+nueva se carga en la siguiente sesión o con `/reload-plugins`. Para actualizar a mano:
 `claude plugin update veribai@veribai`.
 
 ### Otros agentes
 
 Copia las dos carpetas de [`skills/`](skills/) al directorio de skills de tu herramienta.
-Instálalas **juntas**: `revisar-veribai` usa la checklist de `integrar-veribai`.
+Instálalas **juntas**: `revisar-veribai` usa la checklist de `integrar-veribai`. Las copias no se
+actualizan solas: vuelve a copiarlas cuando salga una versión nueva
+([Releases](https://github.com/VeriBai/veribai-skills/releases)).
 
 | Herramienta | Documentación |
 | --- | --- |
