@@ -1,6 +1,6 @@
 ---
 name: integrar-veribai
-description: Integrate the VeriBai API (VeriFactu for the Spanish AEAT, and TicketBAI for the Araba, Bizkaia and Gipuzkoa foral treasuries) into the user's invoicing software, or review an existing integration. Use it when the user wants to issue, cancel or correct invoices with VeriBai (emitir, anular o rectificar facturas), have VeriBai render the invoice PDF with its QR, receive its webhooks, check a record's status, or when the code already calls sandbox.veribai.com, api.veribai.com or manage-api.veribai.com, or uses the veribai Python package.
+description: Integrate the VeriBai API (VeriFactu for the Spanish AEAT, and TicketBAI for the Araba, Bizkaia and Gipuzkoa foral treasuries) into the user's invoicing software, or review an existing integration. Use it when the user wants to issue, cancel or correct invoices with VeriBai (emitir, anular o rectificar facturas), have VeriBai render the invoice PDF with its QR, receive its webhooks, check a record's status, or when the code already calls sandbox.veribai.com, api.veribai.com or manage-api.veribai.com, or uses the veribai Python package. Also use it for questions about how VeriBai works while integrating it (plans, limits, regulation, support).
 license: Apache-2.0
 ---
 
@@ -35,8 +35,10 @@ Route 1, and one checklist: [references/checklist.md](references/checklist.md).
 
 Full documentation, as markdown for agents: **https://veribai.com/llms.txt**. Every page has a
 `.md` version. Read the relevant page before writing code for that endpoint; the contract
-overrides anything you remember or assume. If you prefer one file, the FAQ and the whole
-documentation are also at https://veribai.com/llms-full.txt.
+overrides anything you remember or assume. Questions about the product rather than the API
+(plans and pricing, regulation, contract, support) are answered in the FAQ:
+https://veribai.com/faq.md. If you prefer one file, the FAQ and the whole documentation are also
+at https://veribai.com/llms-full.txt.
 
 | You need | Page |
 | --- | --- |
@@ -58,8 +60,16 @@ documentation are also at https://veribai.com/llms-full.txt.
 | Registering issuers (clientes) | https://veribai.com/docs/api/clientes.md |
 | Representation before the tax authority | https://veribai.com/docs/api/representacion.md |
 | Official Python client | https://veribai.com/docs/cliente-python.md |
+| Plans, pricing, regulation, contract and support | https://veribai.com/faq.md |
 
 If a page contradicts this skill, **the page wins**; tell the user.
+
+**Before sending the person to VeriBai support**, look for the answer in the FAQ and in the page
+for the endpoint or error involved, and give it to them if it is there. Suggest writing to
+support only when neither answers it, or when a page or this skill says to contact support. Then
+help them write a message support can act on: the environment (Sandbox or LIVE), the endpoint,
+the error `code` and its message, the invoice's identity (issuer, serie, number, issue date) and
+the `idRegistro` if there is one, and what they expected. Never put an API key in it.
 
 ## Your limits as an agent
 
