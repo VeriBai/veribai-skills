@@ -18,9 +18,9 @@ are in the linked docs; if anything here contradicts them, the docs win.
 4. **`409 INVOICE_IDENTITY_CONFLICT` is not retried**, and is handled as a numbering error.
 5. **Retries follow the error table** (https://veribai.com/docs/api/errores.md): branch on
    `code`; `4xx` is not retried without a fix; `500`s marked non-retryable (e.g.
-   `XML_PERSIST_ERROR` on a TicketBAI submission) are not retried. `SUBMISSION_IN_PROGRESS`
-   means wait, never resubmit: retry the read after a few seconds (`404`), or wait for the
-   verdict before correcting (`409` on TicketBAI `subsanar`).
+   `XML_PERSIST_ERROR` on TicketBAI `crear`, but not on `anular`) are not retried.
+   `SUBMISSION_IN_PROGRESS` means wait, never resubmit: retry the read after a few seconds
+   (`404`), or wait for the verdict before correcting (`409` on TicketBAI `subsanar`).
 6. **Numbering is sequential with no gaps, per serie**, and numbers are never reused. If another
    system came before, a new serie is used.
 7. **No amount goes through `float`.** Decimal type end to end; sent as a string; no silent

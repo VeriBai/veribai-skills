@@ -221,8 +221,8 @@ effect, comes later. Design for two moments: accepted, then registered or reject
 **Retry only what the docs mark as retryable.** Always branch on the error's `code` field,
 never on `message` or on the HTTP status alone. `429` with exponential backoff; `4xx` is not
 retried without fixing the request; some `500`s are **not** retryable (e.g.
-`XML_PERSIST_ERROR` on a TicketBAI submission). The full table is in `api/errores.md`:
-implement it from there.
+`XML_PERSIST_ERROR` on TicketBAI `crear`; on `anular` the same code is safe to retry). A retry is
+always the identical request. The full table is in `api/errores.md`: implement it from there.
 
 **Amounts: `Decimal`, never `float`, sent as strings.** In floating point 0.1 is not 0.1, and
 one cent off in a tax amount is a fiscal error. Never round silently: if an amount does not fit
