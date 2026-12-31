@@ -11,14 +11,16 @@ are in the linked docs; if anything here contradicts them, the docs win.
    or a visible task, not just a log line. Nothing automatically resends the same data after a
    rejection. On VeriFactu, so does a `factura.aceptada_con_errores` (or that status): the
    record is filed, but it needs a subsanación (https://veribai.com/docs/rectificar-anular.md).
+   A `factura.rechazada` with `datos.tipoRegistro: "anulacion"` is a rejected cancellation: the
+   invoice stays registered in the system, and the alert says the cancellation failed.
 3. **The request is persisted before it is sent.** After a network failure or a restart, the
    same request is resent (same serie, number and date, same amounts), not a recomputed one.
 4. **`409 INVOICE_IDENTITY_CONFLICT` is not retried**, and is handled as a numbering error.
 5. **Retries follow the error table** (https://veribai.com/docs/api/errores.md): branch on
    `code`; `4xx` is not retried without a fix; `500`s marked non-retryable (e.g.
-   `XML_PERSIST_ERROR` on a TicketBAI submission) are not retried. `SUBMISSION_IN_PROGRESS`
-   means wait, never resubmit: retry the read after a few seconds (`404`), or wait for the
-   verdict before correcting (`409` on TicketBAI `subsanar`).
+   `XML_PERSIST_ERROR` on TicketBAI `crear`, but not on `anular`) are not retried.
+   `SUBMISSION_IN_PROGRESS` means wait, never resubmit: retry the read after a few seconds
+   (`404`), or wait for the verdict before correcting (`409` on TicketBAI `subsanar`).
 6. **Numbering is sequential with no gaps, per serie**, and numbers are never reused. If another
    system came before, a new serie is used.
 7. **No amount goes through `float`.** Decimal type end to end; sent as a string; no silent
@@ -54,8 +56,12 @@ are in the linked docs; if anything here contradicts them, the docs win.
     state from `datos.estadoRepresentacion`, not from the event name
     (https://veribai.com/docs/api/webhooks.md).
 16. **The endpoint responds `2xx` within 10 seconds** and processes in the background.
-17. **There is a plan for delivery gaps**: after an outage, verdicts are recovered with
-    `GET /v1/registros?veredictoDesde=`, and someone is alerted if the webhook is suspended.
+17. **Missed verdicts are recovered by code, not only by webhook.** An event is lost after 3
+    attempts (about 2 minutes), and so are those that happen while the webhook is suspended or
+    inactive; an accepted subsanación of an already registered invoice sends none. The system
+    reads `GET /v1/registros?veredictoDesde=` for each issuer, deduplicates on `idFactura` +
+    `idRegistro` + `estado`, does not rely on the order of arrival, and alerts someone if the
+    webhook is suspended.
 
 ## C. Keys and environments
 
@@ -74,8 +80,8 @@ are in the linked docs; if anything here contradicts them, the docs win.
 22. **The QR reaches the end customer**: either printed by your software from
     `consultar` (https://veribai.com/docs/consultar.md), or inside the PDF returned by
     `/v1/documentos/emitir` (https://veribai.com/docs/api/documentos.md).
-23. **Validation errors are shown with their field** (`errors[]`), so whoever invoices can fix
-    them.
+23. **Validation errors are shown to whoever invoices**, with the sentences of `errors[]` as they
+    come, so they can fix them. The code branches on `code` and does not parse those sentences.
 24. **No fiscal rules are copied into the code** that could block invoices the API would
     accept. Format validation only.
 

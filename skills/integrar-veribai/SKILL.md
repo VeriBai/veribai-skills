@@ -6,8 +6,9 @@ license: Apache-2.0
 
 # Integrate VeriBai
 
-VeriBai is a REST API that validates, signs, chains and submits invoicing records to
-**VeriFactu** (AEAT) and **TicketBAI** (the foral treasuries of Araba, Bizkaia and Gipuzkoa).
+VeriBai is a REST API that validates, chains and submits invoicing records to **VeriFactu**
+(AEAT) and **TicketBAI** (the foral treasuries of Araba, Bizkaia and Gipuzkoa). TicketBAI
+records are also signed.
 This skill tells you **how** to integrate it correctly. The **facts** (fields, codes, limits)
 live in the public documentation: read them there, never from memory.
 
@@ -115,8 +116,9 @@ Find out, asking if needed:
     per key. Rotation and revocation happen in each customer's own dashboard, so the software
     needs a "paste a new key" screen; a key change must never require a deploy.
 - **Which system.** Decided by where each issuer pays tax, not by the integrator: VeriFactu
-  (AEAT) or TicketBAI (and which province). Sending to the other system's endpoint returns
-  `400 TAX_SYSTEM_MISMATCH`. Software serving issuers of both needs both paths.
+  (AEAT) or TicketBAI (and which province). A TicketBAI issuer on a VeriFactu route gets
+  `400 TAX_SYSTEM_MISMATCH`; a VeriFactu issuer, or the wrong province, on a TicketBAI route
+  gets `400 PROVINCE_MISMATCH`. Software serving issuers of both needs both paths.
   In **Bizkaia**, an issuer that is an autónomo, or whose NIF starts with `E` or `J`, needs
   `epigrafeIAE` on its client record (`api/clientes.md`); without it the TicketBAI submission
   returns `400` before anything is signed. Set it when registering the issuer, not at the
@@ -161,7 +163,15 @@ effect, comes later. Design for two moments: accepted, then registered or reject
   `factura.anulada`, and on VeriFactu `factura.aceptada_con_errores`). Polling
   `GET /v1/facturas/{idFactura}/estado` is fine to start, but every call spends quota. In
   Python: `client.facturas.esperar_verdicto(...)`.
-- To recover verdicts for a period with no deliveries, use `GET /v1/registros?veredictoDesde=`.
+- **`factura.registrada` is sent once per invoice, at its first acceptance.** When a
+  subsanación of an invoice that is already registered is accepted, no event is sent (if it is
+  rejected, `factura.rechazada` is). Software that waits for a webhook there waits forever: read
+  the verdict in `registros[]` of `GET /v1/facturas/{idFactura}`, or in the list below.
+- **Webhooks alone are not enough: build the catch-up too.** An event that could not be
+  delivered is not sent again later (see the webhook rules below). Read what was missed with
+  `GET /v1/registros?nifEmisor=…&veredictoDesde=…`, one issuer at a time, following
+  `proximaPagina` to the end. Deduplicate on `idFactura` + `idRegistro` + `estado`, never on
+  `idRegistro` alone: it is unique only within one invoice.
 - **A long `en_cola` is not a failure.** When a foral treasury's service is down, the TicketBAI
   record is not rejected: it stays `en_cola`, VeriBai resends the same signed file later, and
   the record carries `reintentosHacienda` and related fields (`api/facturas.md`, «Reintentos
@@ -198,9 +208,11 @@ effect, comes later. Design for two moments: accepted, then registered or reject
 **An invoice's identity is issuer + serie + number + issue date (`fechaExpedicion`).**
 - An identical resend does not duplicate: it returns `200` with the existing record. That is
   why a submission can be retried after a network failure. Do not add your own idempotency key.
-- The same identity with different data (`importeTotal`, `tipoFactura`…) is
+- The same identity with a different `importeTotal` or `tipoFactura` is
   `409 INVOICE_IDENTITY_CONFLICT`: another invoice with an already-used number. **Do not
-  retry**; it is a numbering bug to fix.
+  retry**; it is a numbering bug to fix. Only those two fields are compared: if anything else
+  changed on an invoice that is registered or still being processed, the answer is a `200` with
+  the **original** record, and the change is not filed.
 - **Persist the exact request (and its number) before sending it.** If the process dies without
   knowing whether it arrived, resend that same request, not a recomputed one.
 - Production numbering is **sequential with no gaps, per serie**. When migrating from another
@@ -209,8 +221,8 @@ effect, comes later. Design for two moments: accepted, then registered or reject
 **Retry only what the docs mark as retryable.** Always branch on the error's `code` field,
 never on `message` or on the HTTP status alone. `429` with exponential backoff; `4xx` is not
 retried without fixing the request; some `500`s are **not** retryable (e.g.
-`XML_PERSIST_ERROR` on a TicketBAI submission). The full table is in `api/errores.md`:
-implement it from there.
+`XML_PERSIST_ERROR` on TicketBAI `crear`; on `anular` the same code is safe to retry). A retry is
+always the identical request. The full table is in `api/errores.md`: implement it from there.
 
 **Amounts: `Decimal`, never `float`, sent as strings.** In floating point 0.1 is not 0.1, and
 one cent off in a tax amount is a fiscal error. Never round silently: if an amount does not fit
@@ -221,7 +233,9 @@ the format, fail and let the person decide.
 yesterday. Compute the date in `Europe/Madrid`, not in UTC or server time.
 
 **Do not copy fiscal rules into the code.** Serialize types correctly and let the API be the
-authority: it returns `400` with `errors[]` naming the field. Show that detail to the end user.
+authority: it returns `400` with `errors[]`, sentences written for people that say which field
+is wrong. Show them to the end user as they come; do not parse them to extract a field name, they
+have no common form. The management API (issuers, webhooks) returns `message` without `errors`.
 Local fiscal validation goes stale as soon as an authority changes a rule, and blocks invoices
 the API would accept.
 
@@ -231,8 +245,16 @@ the API would accept.
   in constant time.
 - Delivery is at-least-once: **deduplicate on `idEntrega`** (equal to `X-VeriBai-Delivery-Id`),
   which is identical on every retry.
-- Respond `2xx` within 10 seconds and process in the background. After 20 consecutive failures
-  the webhook is suspended.
+- Respond `2xx` within 10 seconds and process in the background. Each event gets **3 attempts,
+  about 60 seconds apart, and is then not delivered again**. After 20 consecutive failures the
+  webhook is suspended, and events that happen while it is suspended or inactive are not sent
+  when it is enabled again. Recover both with `veredictoDesde`.
+- Events can arrive in any order, also those of one invoice: use `timestamp` and the invoice's
+  own state, not the order of arrival.
+- **Read `datos.tipoRegistro` before changing an invoice's status.** `factura.rechazada` covers
+  three operations: `alta`, `subsanacion` and `anulacion`. With `anulacion` it is the
+  cancellation that was rejected: the invoice is still registered, so do not mark it as rejected.
+  On the events of a cancellation, `tipoFactura`, `importeTotal` and `cuotaTotal` are empty.
 - **Branch on `evento` before reading `datos`, and ignore events you do not know** (still
   answering `2xx`). There are seven: the four `factura.*` ones and `representacion.firmada`,
   `representacion.en_revision`, `representacion.rechazada`, whose `datos` has **no invoice
@@ -257,8 +279,9 @@ the rules an integrator does not infer from it.
 - **`previsualizar` first, then `emitir`.** The preview returns a watermarked draft, persists
   nothing and consumes no number: use it to show the document before committing. Emission
   is the point of no return.
-- **`estado = pdf_pendiente` is a `200` and the invoice IS filed**; only the PDF is missing.
-  Call `POST /v1/documentos/{idFactura}/reanudar`. Never emit again.
+- **`estado = pdf_pendiente` is a `200`: VeriBai has accepted the invoice**, and only the PDF is
+  missing. Call `POST /v1/documentos/{idFactura}/reanudar`. Never emit again. The tax
+  authority's verdict arrives separately, as with any other submission.
 - **`502 EMISION_INCIERTA`: outcome unknown, the body carries `idFactura`.** The only correct
   retry is `reanudar` with that id. Re-sending `emitir` with the byte-identical body is also
   safe (same invoice, `yaExistente: true`, no second number), but a body that changed in any
